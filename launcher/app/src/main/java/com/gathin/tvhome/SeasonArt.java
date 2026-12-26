@@ -7,6 +7,7 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.Shader;
 
 import androidx.core.graphics.PathParser;
@@ -26,6 +27,7 @@ final class SeasonArt {
     private final Map<String, Path> paths = new HashMap<>();
     /** Opacity of whatever is drawn next. */
     private float alpha = 1;
+    private RectF quiet;
 
     SeasonArt(Canvas c) {
         this.c = c;
@@ -34,10 +36,17 @@ final class SeasonArt {
     }
 
     static Bitmap backdrop(Season s, int width, int height) {
+        return backdrop(s, width, height, null);
+    }
+
+    /** quiet (board pixels) gets none of winter's still flakes: words go there. */
+    static Bitmap backdrop(Season s, int width, int height, RectF quiet) {
         Bitmap b = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         c.scale(width / W, height / H);
-        new SeasonArt(c).scene(s);
+        SeasonArt art = new SeasonArt(c);
+        art.quiet = quiet;
+        art.scene(s);
         Bitmap gpu = b.copy(Bitmap.Config.HARDWARE, false);   // one copy in GPU memory, as WallpaperPlayer's
         if (gpu == null) return b;
         b.recycle();
@@ -106,7 +115,8 @@ final class SeasonArt {
             int x = r.nextInt(1920), y = r.nextInt(1040);
             // None behind the clock, date and weather, which have no panel under them.
             c.translate(x, y + (x < 1130 && y < 175 ? 175 : 0));
-            flake(10 + r.nextInt(24), 0.35f + r.nextFloat() * 0.5f);
+            float size = 10 + r.nextInt(24), shade = 0.35f + r.nextFloat() * 0.5f;
+            if (quiet == null || !quiet.contains(x, y)) flake(size, shade);
             c.restore();
         }
         alpha = 0.55f;

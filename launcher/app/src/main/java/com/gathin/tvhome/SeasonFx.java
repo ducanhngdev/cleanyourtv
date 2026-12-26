@@ -68,6 +68,8 @@ final class SeasonFx extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF box = new RectF();
+    /** Faint in here, behind words with no panel under them: Home's clock, date and weather unless set. */
+    final RectF quiet = new RectF(-1000, -1000, 1120, 150);
     private final List<Bit> bits = new ArrayList<>();
     private final List<Burst> bursts = new ArrayList<>();
     private final List<Rocket> rockets = new ArrayList<>();
@@ -276,7 +278,7 @@ final class SeasonFx extends View {
         c.save();
         c.scale(getWidth() / SeasonArt.W, getHeight() / SeasonArt.H);
         if (greeting && wish != null) {
-            c.drawColor((Math.round(168 * shown) << 24) | (season == Season.TRUNG_THU ? 0x0C082C : 0x280206));
+            c.drawColor((Math.round(168 * shown) << 24) | (season == Season.TRUNG_THU ? 0x0C082C : season.holiday() ? 0x280206 : season.glass & 0xFFFFFF));
         }
         if (season == Season.HE) {
             if (greeting) kite(c, 300 + age * 260, 560 - age * 60, 1.7f, shown);
@@ -302,8 +304,7 @@ final class SeasonFx extends View {
         }
         if (b.y < -90 || b.y > 1150) return;
         if (!greeting) {
-            // Faint behind the clock, date and weather, which have no panel under them.
-            float clear = Math.max((b.x - 1120) / 90, (b.y - 150) / 50);
+            float clear = Math.max(Math.max(quiet.left - b.x, b.x - quiet.right) / 90, Math.max(quiet.top - b.y, b.y - quiet.bottom) / 50);
             paint.setAlpha(Math.round(255 * Math.max(0.18f, Math.min(1, clear))));
         }
         float h = b.kind.half * b.scale;
@@ -405,7 +406,7 @@ final class SeasonFx extends View {
     private void wish(Canvas c, float shown) {
         text.setTypeface(Typeface.create("serif", Typeface.BOLD_ITALIC));
         text.setTextSize(132);
-        text.setColor(0xFFFFE08A);
+        text.setColor(season.holiday() ? 0xFFFFE08A : season.accent);
         text.setAlpha(Math.round(255 * shown));
         c.drawText(wish[0], SeasonArt.W / 2, 600, text);
         text.setTypeface(Typeface.create("serif", Typeface.NORMAL));

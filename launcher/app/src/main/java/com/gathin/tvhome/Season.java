@@ -64,7 +64,7 @@ enum Season {
         return m <= 4 ? XUAN : m <= 8 ? HE : THU;
     }
 
-    /** The greeting's two lines on a holiday, null on the ordinary seasons. */
+    /** The greeting's two lines: the holiday's wish, or the season's. */
     String[] wish(LocalDate day, int utcOffset) {
         switch (this) {
             case TET: {
@@ -75,8 +75,16 @@ enum Season {
             }
             case TRUNG_THU: return new String[] {"Vui Tết Trung Thu", "Rằm tháng Tám"};
             case QUOC_KHANH: return new String[] {"Mừng Quốc Khánh", "2 tháng 9"};
-            default: return null;
+            case DONG: return new String[] {"Mùa Đông Ấm Áp", phrase};
+            case XUAN: return new String[] {"Mùa Xuân An Vui", phrase};
+            case HE: return new String[] {"Mùa Hè Rực Rỡ", phrase};
+            case THU: return new String[] {"Mùa Thu Dịu Dàng", phrase};
+            default: return new String[] {"Chào Cả Nhà", "Chúc một ngày vui"};
         }
+    }
+
+    boolean holiday() {
+        return this == TET || this == TRUNG_THU || this == QUOC_KHANH;
     }
 
     /** "Bính Ngọ" for 2026. */

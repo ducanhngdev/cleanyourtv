@@ -57,6 +57,16 @@ public class SeasonTest {
     }
 
     @Test
+    public void everySeasonGreetsWithTwoLines() {
+        for (Season s : Season.values()) {
+            String[] wish = s.wish(LocalDate.parse("2026-12-26"), 7);
+            assertEquals(s.key, 2, wish.length);
+            for (String line : wish) assertEquals(s.key, false, line.isEmpty());
+        }
+        assertArrayEquals(new String[] {"Mùa Đông Ấm Áp", "Trời lạnh, nhớ mặc ấm"}, Season.DONG.wish(LocalDate.parse("2026-12-26"), 7));
+    }
+
+    @Test
     public void wishNamesTheComingYear() {
         String[] want = {"Chúc Mừng Năm Mới", "Xuân Đinh Mùi 2027"};
         assertArrayEquals(want, Season.TET.wish(LocalDate.parse("2026-12-26"), 7));

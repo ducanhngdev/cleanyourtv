@@ -342,7 +342,7 @@ final class WallpaperPlayer {
                     decoded = mutable;
                 }
             }
-            if (framed) decoded = cropToFrame(decoded);
+            if (framed) decoded = cropToFrame(decoded, width, height);
             if (dimColor != 0) new Canvas(decoded).drawColor(dimColor);
             // One copy in GPU memory instead of a software bitmap plus its texture; the decode stays off the UI
             // thread for rotations, and Home's return no longer uploads 4-8 MB to the GPU.
@@ -356,7 +356,7 @@ final class WallpaperPlayer {
     }
 
     /** The frame's shape out of the picture, taken low: a family photo cut around its middle lost the children in front. */
-    private Bitmap cropToFrame(Bitmap b) {
+    static Bitmap cropToFrame(Bitmap b, int width, int height) {
         int w = Math.min(b.getWidth(), Math.round(b.getHeight() * (float) width / height));
         int h = Math.min(b.getHeight(), Math.round(b.getWidth() * (float) height / width));
         if (w == b.getWidth() && h == b.getHeight()) return b;
