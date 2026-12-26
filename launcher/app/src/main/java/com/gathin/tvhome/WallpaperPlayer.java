@@ -64,14 +64,23 @@ final class WallpaperPlayer {
     private LocalDate sunDay;
     private int[] sun;
 
+    /** The picture fills a frame on Home (home_info) instead of the screen: cropped here, and never dimmed. */
+    private final boolean framed;
+
     WallpaperPlayer(Context context, FrameLayout root, Config config) {
+        this(context, root, config, root, 0, 0);
+    }
+
+    /** holder takes the picture; frameWidth and frameHeight are its size, or 0 when it is the whole screen. */
+    WallpaperPlayer(Context context, FrameLayout root, Config config, FrameLayout holder, int frameWidth, int frameHeight) {
         this.root = root;
+        framed = frameWidth > 0;
         backgroundColor = config.backgroundColor;
         files = new ArrayList<>(config.wallpapers);
         interval = config.wallpaperRotationMinutes * 60_000L;
         bitmapConfig = config.wallpaperTrueColor ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
         // The dim is painted into the picture (decode), so no full-screen shade layer is drawn on every frame.
-        dimColor = config.wallpaperDim > 0 ? (config.wallpaperDim * 255 / 100) << 24 : 0;
+        dimColor = config.wallpaperDim > 0 && !framed ? (config.wallpaperDim * 255 / 100) << 24 : 0;
         order = config.wallpaperOrder;
         preferences = context.getSharedPreferences("wallpaper_rotation", Context.MODE_PRIVATE);
         moods = config.wallpaperMoods;
@@ -85,8 +94,8 @@ final class WallpaperPlayer {
                     .remove("image").remove("changed").apply();
         }
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
-        width = metrics.widthPixels;
-        height = metrics.heightPixels;
+        width = framed ? frameWidth : metrics.widthPixels;
+        height = framed ? frameHeight : metrics.heightPixels;
         image = new ImageView(context);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -94,7 +103,7 @@ final class WallpaperPlayer {
                 ? WallpaperCaptions.read(files.get(0).getParentFile()) : Collections.emptyMap();
         caption = names.isEmpty() ? null : makeCaption(context, root);
         if (config.wallpaperEnabled && !files.isEmpty()) {
-            root.addView(image, 0, new FrameLayout.LayoutParams(
+            holder.addView(image, 0, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             showFirst();
         }
@@ -318,6 +327,7 @@ final class WallpaperPlayer {
             options.inMutable = dimColor != 0;
             Bitmap decoded = BitmapFactory.decodeFile(file.getPath(), options);
             if (decoded == null) return null;
+            if (framed) decoded = cropToFrame(decoded);
             if (dimColor != 0) new Canvas(decoded).drawColor(dimColor);
             // One copy in GPU memory instead of a software bitmap plus its texture; the decode stays off the UI
             // thread for rotations, and Home's return no longer uploads 4-8 MB to the GPU.
@@ -328,5 +338,15 @@ final class WallpaperPlayer {
         } catch (Exception | OutOfMemoryError failure) {
             return null;
         }
+    }
+
+    /** The frame's shape out of the picture, taken low: a family photo cut around its middle lost the children in front. */
+    private Bitmap cropToFrame(Bitmap b) {
+        int w = Math.min(b.getWidth(), Math.round(b.getHeight() * (float) width / height));
+        int h = Math.min(b.getHeight(), Math.round(b.getWidth() * (float) height / width));
+        if (w == b.getWidth() && h == b.getHeight()) return b;
+        Bitmap cut = Bitmap.createBitmap(b, (b.getWidth() - w) / 2, Math.round((b.getHeight() - h) * 0.8f), w, h);
+        if (cut != b) b.recycle();
+        return cut;
     }
 }

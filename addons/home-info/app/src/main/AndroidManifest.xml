@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- Open-Meteo (weather), giaxanghomnay.com (fuel) and PNJ (gold). Nothing else goes out. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- No activity: nothing shows in the app grid. The launcher reads the provider while Home is on screen. -->
+    <application
+        android:allowBackup="false"
+        android:label="Home info">
+        <!-- Exported without a permission: it holds public prices and the weather only, no links or accounts. -->
+        <provider
+            android:name=".InfoProvider"
+            android:authorities="vn.home.info"
+            android:exported="true" />
+    </application>
+</manifest>

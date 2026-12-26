@@ -202,6 +202,29 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private TextView raceKicker, raceHeadline, raceSessions;
     /** game_day: each team's next game from an add-on, rotating in the race panel; null when the key is off. */
     private GameDay gameDay;
+    private HomeInfo homeInfo;
+    /** home_info's theme for today (or picked by hand); null when the key is off and Home looks as it always did. */
+    private Season season;
+    private SeasonFx seasonFall, greetingFx;
+    private GreetingRule greetingRule = new GreetingRule(GreetingRule.OFF);
+    /** The key that ended the greeting: its repeats and its release are swallowed with it. */
+    private int greetingKey;
+    /** The TV's boot has had its greeting's chance; survives recreate(). */
+    private static boolean bootGreeted;
+    private final Runnable idleGreeting = () -> {
+        if (greetingRule.idleDue()) showGreeting();
+    };
+    private final Runnable resumeFall = this::updateFall;
+    private final Runnable wakeGreeting = () -> {
+        if (greetingRule.wakeDue(SystemClock.elapsedRealtime())) showGreeting();
+    };
+    private final BroadcastReceiver screenOnReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            greetingRule.wake(SystemClock.elapsedRealtime());
+            handler.postDelayed(wakeGreeting, 800);
+        }
+    };
     private View raceBar;
     private LinearLayout racePager;
     private long rotationStart;
@@ -448,6 +471,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (festive) updateWifiLabel();
             sky.update();
             wallpaperPlayer.update();
+            if (homeInfo != null) homeInfo.tick();
+            // Midnight brought another season: rebuild in its colours, but never under an open menu.
+            if (seasonChanged() && canGreet()) {
+                recreate();
+                return;
+            }
             handler.postDelayed(this, MINUTE_MS);
         }
     };
@@ -514,12 +543,23 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // black under it is a second full-screen fill on every frame for nothing. The starting window still uses
         // the theme's background, so launch looks the same.
         getWindow().setBackgroundDrawable(null);
-        wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
+        lunarOffset = Lunar.offsetFor(cfg.lunarUtcOffset, Locale.getDefault());
+        FrameLayout photo = null;
+        if (HomeInfo.available(this, cfg.homeInfo)) {
+            season = HomeInfo.season(this, lunarOffset);
+            photo = HomeInfo.frame(this, season);
+            float unit = HomeInfo.unit(this);
+            wallpaperPlayer = new WallpaperPlayer(this, root, cfg, photo,
+                    Math.round(HomeInfo.PHOTO_W * unit), Math.round(HomeInfo.PHOTO_H * unit));
+            setUpSeason();
+        } else {
+            wallpaperPlayer = new WallpaperPlayer(this, root, cfg);
+        }
         sky = findViewById(R.id.sky);
         sky.setIntensity(cfg.skyIntensity);
         glass = findViewById(R.id.glass);
         glass.setStyle(cfg.glassStyle);
-        if (festive) glass.setAccent(festival.accentColor());
+        if (festive || season != null) glass.setAccent(restingAccent());
         ambient = findViewById(R.id.ambient);
         // The glow is one bitmap, so its alpha can be applied while drawing it. Otherwise every frame of
         // a fade renders it into a full-screen offscreen buffer first.
@@ -587,6 +627,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         raceBar = findViewById(R.id.raceBar);
         racePager = findViewById(R.id.racePager);
         gameDay = GameDay.create(this, cfg.gameDay, handler, this::updatePanel);
+        View header = (View) findViewById(R.id.leftBlock).getParent();
+        ViewGroup column = (ViewGroup) header.getParent();
+        if (season != null) {
+            homeInfo = new HomeInfo(this, cfg.homeInfo, handler, column, (ViewGroup) header, photo, season, lunarOffset, cfg.lunarEvents);
+        }
         // The rotation runs on the clock that never jumps: setting the TV's time must not stall or stretch a turn.
         rotationStart = SystemClock.elapsedRealtime();
         showStats = cfg.showStats;
@@ -594,8 +639,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         inputsCecStateOnly = cfg.inputsCecStateOnly;
         shamsi = cfg.shamsiDate;
         lunarDate = findViewById(R.id.lunarDate);
-        lunar = cfg.lunarDate;
-        lunarOffset = Lunar.offsetFor(cfg.lunarUtcOffset, Locale.getDefault());
+        lunar = cfg.lunarDate && season == null;   // home_info writes its own lunar date
         if (lunar) lunarDate.setVisibility(View.VISIBLE);
         greetingName = cfg.greetingName;
         if (cfg.dateBelowClock) moveDateBelowClock();
@@ -690,9 +734,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             public void onChildViewDetachedFromWindow(@NonNull View v) {
             }
         });
-        if (dockRow) grid.addItemDecoration(new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass, cfg.dockEvenPadding, cfg.dockBand,
-                singleRow, cfg.dockBandAll));
-        if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
+        if (dockRow) {
+            DockDecoration dock = new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass, cfg.dockEvenPadding, cfg.dockBand,
+                    singleRow, cfg.dockBandAll);
+            grid.addItemDecoration(season == null ? dock : dock.season(season));
+        }
+        if (season != null) grid.setPadding(grid.getPaddingLeft(), grid.getPaddingTop(), grid.getPaddingRight(), 0);
+        if (cfg.fadeRows && season == null) TopFade.attach(grid, 48 * density);
         // Reduced motion: the tiles are simply there, with no entrance (reloadApps skips it there too).
         if (animations && !reducedMotion) {
             grid.setLayoutAnimation(new LayoutAnimationController(
@@ -728,6 +776,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             // A single row never shows the names under its tiles (the title above the row names the app), so the
             // 7dp gap and 22dp label item_app.xml keeps for them would only lift the row: sit it that much lower.
             if (singleRow && !cfg.alwaysShowNames) want += (int) (29 * density);
+            // home_info leaves the dock a band of its own at the bottom of the screen: the row sits at the top of it.
+            if (season != null) want = (int) (15 * density);
             if (grid.getPaddingTop() != want) {
                 grid.setPadding(grid.getPaddingLeft(), want, grid.getPaddingRight(), grid.getPaddingBottom());
                 // A vertical grid parks the dock on the new padding line by scrolling (onTileFocused); a sideways
@@ -973,6 +1023,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             }
         }
 
+        if (greetingAllowed()) {
+            int level = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE).getInt(Season.GREETING_KEY, GreetingRule.ALWAYS);
+            greetingRule = new GreetingRule(level);
+            // A cold boot has no SCREEN_ON for a Home that was not running yet.
+            if (!bootGreeted && SystemClock.elapsedRealtime() < 3 * MINUTE_MS) greetingRule.wake(SystemClock.elapsedRealtime());
+            bootGreeted = true;
+        }
+        // Registered whatever the level is, so onDestroy has one thing to undo; the rule ignores it when it is off.
+        if (season != null) registerReceiver(screenOnReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON));
+
         // From the application, not this activity: on Android 12 a ConnectivityManager keeps the context it was
         // made with (its static sInstance, and the callback Messenger the system holds), so every recreate() left
         // the previous Home and its bitmaps behind.
@@ -1077,6 +1137,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (openInputsIfAsked(intent)) return;
         if (intent == null || !intent.hasCategory(Intent.CATEGORY_HOME)) return;
         if (gameDay != null && !stopped) gameDay.read();
+        if (homeInfo != null && !stopped) homeInfo.read();
         grid.scrollToPosition(0);
         lastFocused = 0;
         lastFocusedKey = adapter.getItemCount() > 0 ? adapter.keyAt(0) : null;
@@ -1110,7 +1171,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         resumed = true;
         inFront = true;
         // A festival that started or ended while Home was in the background: rebuild with or without it.
-        if (festive != festival.active(LocalDate.now())) {
+        if (festive != festival.active(LocalDate.now()) || seasonChanged()) {
             recreate();
             return;
         }
@@ -1122,6 +1183,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             return;
         }
         restartIdleClock();
+        handler.postDelayed(wakeGreeting, 800);
+        restartIdleGreeting();
         promptsPaused = false;
         if (grid.getAdapter() == null) grid.setAdapter(adapter);   // dropped by onTrimMemory
         switch (tileRefresh.onResume(packagesChangedSinceRebuild())) {
@@ -1156,6 +1219,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         }
         if (showStats) startStats();
         if (gameDay != null) gameDay.start();
+        if (homeInfo != null) homeInfo.start();
         sky.update();
         wallpaperPlayer.start();
         handler.postDelayed(minuteTick, MINUTE_MS);
@@ -1316,6 +1380,103 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         restartIdleClock();
     }
 
+    // ---- home_info's season ----------------------------------------------------------------------
+
+    /** The backdrop, drawn off the main thread over a plain gradient, and the light fall between it and the panels. */
+    private void setUpSeason() {
+        ImageView backdrop = new ImageView(this);
+        backdrop.setScaleType(ImageView.ScaleType.FIT_XY);
+        backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        backdrop.setBackgroundColor(season.bg[season.bg.length / 2]);
+        root.setBackground(null);
+        root.addView(backdrop, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        int w = getResources().getDisplayMetrics().widthPixels, h = getResources().getDisplayMetrics().heightPixels;
+        Season s = season;
+        new Thread(() -> {
+            Bitmap drawn = SeasonArt.backdrop(s, w, h);
+            backdrop.post(() -> {
+                backdrop.setImageBitmap(drawn);
+                backdrop.setBackground(null);
+            });
+        }, "season-art").start();
+        if (!greetingAllowed()
+                || !getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE).getBoolean(Season.FALL_KEY, true)) return;
+        seasonFall = new SeasonFx(this, season);
+        root.addView(seasonFall, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** Ngày thường stays still, and so does a launcher with its animations off or reduced. */
+    private boolean greetingAllowed() {
+        return season != null && season != Season.THUONG && animations && !reducedMotion;
+    }
+
+    private boolean seasonChanged() {
+        return season != null && season != HomeInfo.season(this, lunarOffset);
+    }
+
+    /** The highlight's colour when nothing else tints it. */
+    private int restingAccent() {
+        return festive ? festival.accentColor() : season != null ? season.accent : 0;
+    }
+
+    /** Home is in front with nothing open over it. */
+    private boolean canGreet() {
+        return resumed && hasWindowFocus() && openPopup == null && cardPrompt == null && appLibrary == null && !reordering
+                && greetingFx == null;
+    }
+
+    private void restartIdleGreeting() {
+        handler.removeCallbacks(idleGreeting);
+        if (resumed && greetingRule.idleDue()) handler.postDelayed(idleGreeting, GreetingRule.IDLE_MS);
+    }
+
+    private void showGreeting() {
+        if (!canGreet()) return;
+        greetingRule.shown();
+        handler.removeCallbacks(idleGreeting);
+        greetingFx = new SeasonFx(this, season);
+        root.addView(greetingFx, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        updateFall();
+        greetingFx.greet(season.wish(LocalDate.now(), lunarOffset), this::endGreeting);
+    }
+
+    private void endGreeting() {
+        if (greetingFx == null) return;
+        root.removeView(greetingFx);
+        greetingFx = null;
+        updateFall();
+    }
+
+    private void updateFall() {
+        if (seasonFall == null) return;
+        if (resumed && hasWindowFocus() && greetingFx == null) seasonFall.start();
+        else seasonFall.stop();
+    }
+
+    /** True when the key only ends the greeting, with its repeats and its release. Every key restarts the idle wait. */
+    private boolean greetingTakes(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (greetingKey != 0 && code == greetingKey) {
+            if (event.getAction() == KeyEvent.ACTION_UP) greetingKey = 0;
+            return true;
+        }
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+        greetingKey = 0;
+        greetingRule.key();
+        restartIdleGreeting();
+        // The light fall holds still while the remote is in use, so the focus moves have the GPU to themselves.
+        if (seasonFall != null) {
+            seasonFall.stop();
+            handler.removeCallbacks(resumeFall);
+            handler.postDelayed(resumeFall, 700);
+        }
+        if (greetingFx == null || !greetingFx.catchesKeys()) return false;
+        greetingFx.dismiss();
+        if (GreetingRule.passes(code)) return false;
+        greetingKey = code;
+        return true;
+    }
+
     private void restartIdleClock() {
         root.removeCallbacks(showIdleClock);
         if (resumed && idleClockMs > 0) root.postDelayed(showIdleClock, idleClockMs);
@@ -1331,6 +1492,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         RemoteKeys.release(this);
         cancelHoldOk();
         root.removeCallbacks(showIdleClock);
+        handler.removeCallbacks(idleGreeting);
+        handler.removeCallbacks(wakeGreeting);
+        handler.removeCallbacks(resumeFall);
+        endGreeting();
+        updateFall();
         endReorder();   // Home or another app while reordering keeps the order so far
         wallpaperPlayer.stop();
         stopAmbientAnimation();
@@ -1342,6 +1508,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         startPending = null;   // leaving Home before the network came back: the boot's app stays closed
         stopStats();
         if (gameDay != null) gameDay.stop();
+        if (homeInfo != null) homeInfo.stop();
         handler.removeCallbacks(turnTick);
         if (lamp != null) lamp.stop();
         cancelPendingFocusScroll();
@@ -1393,6 +1560,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        updateFall();   // still under a menu, a dialog or the screensaver
         if (hasFocus) {
             startPendingSettingsReorder();
             if (libraryFocusPending && appLibrary == null) focusLibrary();
@@ -1416,8 +1584,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         RemoteKeys.release(this);
         cancelHoldOk();
         if (gameDay != null) gameDay.shutdown();
+        if (homeInfo != null) homeInfo.shutdown();
         unregisterReceiver(packageReceiver);
         if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
+        if (season != null) unregisterReceiver(screenOnReceiver);
         wallpaperPlayer.close();
         ConnectivityManager cm = getApplicationContext().getSystemService(ConnectivityManager.class);   // as registered
         TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
@@ -1465,6 +1635,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     public boolean dispatchKeyEvent(KeyEvent event) {
         // A real key, not onUserInteraction: that also runs when the firmware starts Live TV over Home at power-on.
         if (event.getAction() == KeyEvent.ACTION_DOWN) HomeKeyService.keyOnHome();
+        if (season != null && greetingTakes(event)) return true;
         if (homeIgnoreChannelKeys && RemoteKeys.isChannelKey(event.getKeyCode())) return true;
         // Vendor keys (TCL Netflix button, 4062) never reach the key services, only the focused window, so their
         // "hold:" entries run here too or nowhere. Only while resumed: onPause releases Home's holds, and a DOWN
@@ -1705,7 +1876,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         reordering = false;
         dimOthers();   // drop() ran while reordering was still on; restore full brightness now the mode is off
         adapter.setReordering(false);
-        glass.setAccent(festive ? festival.accentColor() : 0);
+        glass.setAccent(restingAccent());
         btnReorder.setActivated(false);
         List<String> keys = adapter.movableKeys();
         List<String> before = orderAtStart;

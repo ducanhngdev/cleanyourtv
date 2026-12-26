@@ -21,6 +21,25 @@
             android:textColor="#FFFFFFFF"
             android:textSize="34sp" />
 
+        <!-- home_info only: the season's theme, its greeting and its falling effect. -->
+        <TextView
+            android:id="@+id/seasonChoice"
+            style="@style/SettingsRow"
+            android:layout_marginTop="28dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/seasonGreetingChoice"
+            style="@style/SettingsRow"
+            android:layout_marginTop="10dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/seasonFallChoice"
+            style="@style/SettingsRow"
+            android:layout_marginTop="10dp"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/reorderChoice"
             style="@style/SettingsRow"

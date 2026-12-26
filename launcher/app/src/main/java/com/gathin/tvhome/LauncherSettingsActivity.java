@@ -125,6 +125,7 @@ public final class LauncherSettingsActivity extends Activity {
         }
         wallpaperChoice = findViewById(R.id.wallpaperChoice);
         wallpaperChoice.setOnClickListener(v -> showWallpaperPicker());
+        if (HomeInfo.available(this, config.homeInfo)) setUpSeasonRows();
         animationsChoice = findViewById(R.id.animationsChoice);
         animationsChoice.setOnClickListener(v -> {
             animations = !animations;
@@ -157,7 +158,8 @@ public final class LauncherSettingsActivity extends Activity {
             if (!hasOnTvChoices()) return;
             choices.edit().remove("columns").remove(Config.ROWS_BELOW_DOCK_KEY).remove("animations")
                     .remove("advanced_effects").remove(Config.WALLPAPER_CHOICE_KEY)
-                    .remove(Config.DOCK_OPACITY_KEY).remove(Config.CLOCK_FORMAT_KEY).remove(OpenOnStart.KEY).commit();
+                    .remove(Config.DOCK_OPACITY_KEY).remove(Config.CLOCK_FORMAT_KEY).remove(OpenOnStart.KEY)
+                    .remove(Season.KEY).remove(Season.GREETING_KEY).remove(Season.FALL_KEY).commit();
             Config current = Config.load(this);
             columns = current.columns;
             rowsBelowDock = current.rowsBelowDock;
@@ -173,8 +175,58 @@ public final class LauncherSettingsActivity extends Activity {
         findViewById(R.id.tvSettingsChoice).setOnClickListener(v ->
                 open(SystemSettings.intent(this, Settings.ACTION_SETTINGS)));
         refresh();
-        if (config.launcherSettingsButton) reorderChoice.requestFocus();
+        View theme = findViewById(R.id.seasonChoice);
+        if (theme.getVisibility() == View.VISIBLE) theme.requestFocus();
+        else if (config.launcherSettingsButton) reorderChoice.requestFocus();
         else columnChoices[Math.max(0, Math.min(columns - 4, 3))].requestFocus();
+    }
+
+    private static final String[] GREETING_LEVELS = {"Tắt", "Chỉ khi mở TV", "Khi mở TV và khi để yên"};
+
+    /**
+     * home_info: the season's theme, when the greeting shows and the falling effect.
+     * ponytail: Vietnamese words only, like HomeInfo.
+     */
+    private void setUpSeasonRows() {
+        TextView theme = findViewById(R.id.seasonChoice), greeting = findViewById(R.id.seasonGreetingChoice), fall = findViewById(R.id.seasonFallChoice);
+        for (TextView row : new TextView[] {theme, greeting, fall}) row.setVisibility(View.VISIBLE);
+        theme.setOnClickListener(v -> {
+            Season[] all = Season.values();
+            String[] labels = new String[all.length + 1];
+            labels[0] = "Tự đổi theo ngày";
+            int checked = 0;
+            for (int i = 0; i < all.length; i++) {
+                labels[i + 1] = all[i].label;
+                if (all[i].key.equals(choices.getString(Season.KEY, null))) checked = i + 1;
+            }
+            pick("Theme theo mùa", labels, checked, which -> {
+                if (which == 0) choices.edit().remove(Season.KEY).apply();
+                else choices.edit().putString(Season.KEY, all[which - 1].key).apply();
+            });
+        });
+        greeting.setOnClickListener(v -> pick("Màn chào", GREETING_LEVELS, greetingLevel(),
+                which -> choices.edit().putInt(Season.GREETING_KEY, which).apply()));
+        fall.setOnClickListener(v -> {
+            choices.edit().putBoolean(Season.FALL_KEY, !choices.getBoolean(Season.FALL_KEY, true)).apply();
+            changed();
+            refresh();
+        });
+    }
+
+    private int greetingLevel() {
+        return Math.max(0, Math.min(2, choices.getInt(Season.GREETING_KEY, GreetingRule.ALWAYS)));
+    }
+
+    private void pick(String title, String[] labels, int checked, java.util.function.IntConsumer save) {
+        new AlertDialog.Builder(this).setTitle(title)
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    save.accept(which);
+                    changed();
+                    refresh();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void reverseRow(TextView[] views) {
@@ -316,6 +368,12 @@ public final class LauncherSettingsActivity extends Activity {
                 "none".equals(wallpaperCurrent) ? getString(R.string.wallpaper_none)
                         : wallpaperCurrent != null ? wallpaperCurrent
                         : getString(R.string.wallpaper_theme_default)));
+        String chosen = "Tự đổi theo ngày";
+        for (Season s : Season.values()) if (s.key.equals(choices.getString(Season.KEY, null))) chosen = s.label;
+        ((TextView) findViewById(R.id.seasonChoice)).setText("Theme theo mùa: " + chosen);
+        ((TextView) findViewById(R.id.seasonGreetingChoice)).setText("Màn chào: " + GREETING_LEVELS[greetingLevel()]);
+        ((TextView) findViewById(R.id.seasonFallChoice)).setText("Hiệu ứng rơi nhẹ: "
+                + getString(choices.getBoolean(Season.FALL_KEY, true) ? R.string.on : R.string.off));
         openOnStartChoice.setText(getString(R.string.open_on_start_state, openOnStartLabel()));
         followThemeChoice.setSelected(!hasOnTvChoices());
     }
@@ -324,7 +382,8 @@ public final class LauncherSettingsActivity extends Activity {
         return choices.contains("columns") || choices.contains(Config.ROWS_BELOW_DOCK_KEY)
                 || choices.contains("animations") || choices.contains("advanced_effects")
                 || choices.contains(Config.WALLPAPER_CHOICE_KEY) || choices.contains(Config.DOCK_OPACITY_KEY)
-                || choices.contains(Config.CLOCK_FORMAT_KEY) || choices.contains(OpenOnStart.KEY);
+                || choices.contains(Config.CLOCK_FORMAT_KEY) || choices.contains(OpenOnStart.KEY)
+                || choices.contains(Season.KEY) || choices.contains(Season.GREETING_KEY) || choices.contains(Season.FALL_KEY);
     }
 
     private void open(Intent intent) {

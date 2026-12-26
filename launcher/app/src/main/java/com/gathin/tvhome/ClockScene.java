@@ -66,6 +66,9 @@ final class ClockScene {
     private Map<String, Set<String>> moods;
     private String latitude, longitude;
 
+    /** home_info: keep the clock off the upper half of the picture. */
+    boolean lowerHalf;
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -240,7 +243,7 @@ final class ClockScene {
         int maxX = Math.max(0, parent.getWidth() - content.getWidth());
         int maxY = Math.max(0, parent.getHeight() - content.getHeight());
         float x = maxX * (0.1f + 0.8f * random.nextFloat());
-        float y = maxY * (0.1f + 0.8f * random.nextFloat());
+        float y = maxY * (lowerHalf ? 0.5f + 0.45f * random.nextFloat() : 0.1f + 0.8f * random.nextFloat());
         content.setX(x);
         content.setY(y);
         if (parent.getWidth() > 0 && parent.getHeight() > 0) {

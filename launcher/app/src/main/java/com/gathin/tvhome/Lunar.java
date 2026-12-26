@@ -71,6 +71,33 @@ final class Lunar {
         return new int[]{lunarDay, lunarMonth, lunarYear, leap};
     }
 
+    /** Stem (0 Giáp … 9 Quý) and branch (0 Tý … 11 Hợi) of the day with this day number. */
+    static int[] dayStemBranch(long jd) {
+        return new int[]{(int) ((jd + 9) % 10), (int) ((jd + 1) % 12)};
+    }
+
+    /** Stem and branch of a lunar month: the stem runs on from the year's, the branch starts at Dần for month 1. */
+    static int[] monthStemBranch(int month, int lunarYear) {
+        return new int[]{Math.floorMod(lunarYear * 12 + month + 3, 10), (month + 1) % 12};
+    }
+
+    // Hoàng đạo day branches for months 1&7, 2&8 … 6&12, and good-hour branches for day branches Tý&Ngọ … Tỵ&Hợi.
+    private static final int[][] HOANG_DAO = {{0, 1, 5, 7}, {2, 3, 7, 9}, {4, 5, 9, 11}, {6, 7, 1, 9}, {8, 9, 1, 3}, {10, 11, 3, 5}};
+    private static final int[][] GOOD_HOURS = {{0, 1, 3, 6, 8, 9}, {2, 3, 5, 8, 10, 11}, {0, 1, 4, 5, 7, 10},
+            {0, 2, 3, 6, 7, 9}, {2, 4, 5, 8, 9, 11}, {1, 4, 6, 7, 10, 11}};
+
+    /** Whether the day is a hoàng đạo (auspicious) day in that lunar month. */
+    static boolean hoangDao(int lunarMonth, long jd) {
+        int branch = dayStemBranch(jd)[1];
+        for (int b : HOANG_DAO[(lunarMonth - 1) % 6]) if (b == branch) return true;
+        return false;
+    }
+
+    /** The six hoàng đạo hours of the day, as branches. */
+    static int[] goodHours(long jd) {
+        return GOOD_HOURS[dayStemBranch(jd)[1] % 6];
+    }
+
     static long jdFromDate(int dd, int mm, int yy) {
         int a = (14 - mm) / 12;
         long y = yy + 4800 - a;

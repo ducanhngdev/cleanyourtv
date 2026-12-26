@@ -109,4 +109,14 @@ public class LunarTest {
         assertEquals(8, Lunar.offsetFor(-1, Locale.ENGLISH));
         assertEquals(8, Lunar.offsetFor(8, Locale.KOREAN));
     }
+
+    @Test
+    public void canChiHoangDaoAndGoodHours() {
+        long jd = Lunar.jdFromDate(5, 12, 2026);   // 27/10 Bính Ngọ: ngày Quý Sửu, tháng Kỷ Hợi
+        assertArrayEquals(new int[]{9, 1}, Lunar.dayStemBranch(jd));
+        assertArrayEquals(new int[]{5, 11}, Lunar.monthStemBranch(10, 2026));
+        assertTrue(Lunar.hoangDao(10, jd));                       // Sửu is hoàng đạo in month 10
+        assertArrayEquals(new int[]{2, 3, 5, 8, 10, 11}, Lunar.goodHours(jd));   // Dần, Mão, Tỵ, Thân, Tuất, Hợi
+        assertEquals(false, Lunar.hoangDao(10, Lunar.jdFromDate(4, 12, 2026)));   // Nhâm Tý
+    }
 }

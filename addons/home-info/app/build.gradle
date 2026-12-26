@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Where the weather is for: place.properties beside settings.gradle (name=, latitude=, longitude=), kept out of git.
+def place = new Properties()
+def placeFile = rootProject.file('place.properties')
+if (placeFile.exists()) placeFile.withReader('UTF-8') { place.load(it) }
+
+android {
+    namespace 'vn.home.info'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'vn.home.info'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        buildConfigField 'String', 'PLACE', "\"${place.getProperty('name', 'Hà Nội')}\""
+        buildConfigField 'String', 'LATITUDE', "\"${place.getProperty('latitude', '21.0285')}\""
+        buildConfigField 'String', 'LONGITUDE', "\"${place.getProperty('longitude', '105.8542')}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    // Android's own org.json, which the JVM tests cannot reach through android.jar's stubs.
+    testImplementation 'org.json:json:20231013'
+}
